@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mafia Role Assigner</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        #role-inputs::-webkit-scrollbar { width: 4px; }
+        #role-inputs::-webkit-scrollbar-thumb { background: #334155; border-radius: 10px; }
+        
+        .bg-killer { background-color: #ef4444; color: white; }
+        .bg-neutral { background-color: #64748b; color: white; }
+        .bg-town-light { background-color: #3b82f6; color: white; }
+        .bg-town-dark { background-color: #1d4ed8; color: white; }
+        .bg-thief { background-color: #a855f7; color: white; }
+        
+        .card-container { transition: transform 0.1s ease; }
+        .card-container:active { transform: scale(0.98); }
+
+        .switch { position: relative; display: inline-block; width: 40px; height: 20px; }
+        .switch input { opacity: 0; width: 0; height: 0; }
+        .slider {
+            position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0;
+            background-color: #334155; transition: .4s; border-radius: 20px;
+        }
+        .slider:before {
+            position: absolute; content: ""; height: 14px; width: 14px;
+            left: 3px; bottom: 3px; background-color: white; transition: .4s; border-radius: 50%;
+        }
+        input:checked + .slider { background-color: #3b82f6; }
+        input:checked + .slider:before { transform: translateX(20px); }
+
+        @keyframes heartbeat {
+            0% { transform: scale(1); }
+            14% { transform: scale(1.3); }
+            28% { transform: scale(1); }
+            42% { transform: scale(1.3); }
+            70% { transform: scale(1); }
+        }
+        .animate-heartbeat { animation: heartbeat 1.5s infinite; }
+
+        .shake { animation: shake 0.4s ease-in-out; }
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-5px); }
+            50% { transform: translateX(5px); }
+            75% { transform: translateX(-5px); }
+        }
+    </style>
+</head>
+<body class="bg-slate-950 min-h-screen font-sans text-slate-100">
+
+    <div id="app" class="max-w-md mx-auto p-4 sm:p-6 pb-20">
+        <!-- Header -->
+        <header id="main-header" class="text-center mb-6">
+            <h1 class="text-3xl font-black text-white tracking-tight uppercase">Role Assigner</h1>
+            <p class="text-slate-400 text-sm">Securely distribute game roles</p>
+        </header>
+
+        <!-- Setup Screen -->
+        <div id="setup-screen" class="space-y-4">
+            <div class="bg-slate-900 rounded-2xl border border-slate-800 p-5 space-y-4 shadow-xl">
+                <h2 class="text-xs font-bold text-slate-500 uppercase tracking-widest">Team Visibility & Special Rules</h2>
+                <div class="flex items-center justify-between">
+                    <span class="text-sm font-bold">Killers know each other</span>
+                    <label class="switch"><input type="checkbox" id="toggle-killers"><span class="slider"></span></label>
+                </div>
+                <div class="flex items-center justify-between pt-2 border-t border-slate-800">
+                    <span class="text-sm font-bold">Neutrals know each other</span>
+                    <label class="switch"><input type="checkbox" id="toggle-neutrals"><span class="slider"></span></label>
+                </div>
+                <div class="flex items-center justify-between pt-2 border-t border-slate-800">
+                    <div class="flex flex-col">
+                        <span class="text-sm font-bold">Enable Lovers</span>
+                        <span class="text-[10px] text-slate-500 uppercase">2 random players die together</span>
+                    </div>
+                    <label class="switch">
+                        <input type="checkbox" id="toggle-lovers" onchange="document.getElementById('lover-extra-option').classList.toggle('hidden', !this.checked)">
+                        <span class="slider"></span>
+                    </label>
+                </div>
+                <div id="lover-extra-option" class="hidden flex items-center justify-between pt-2 border-t border-slate-800/50 pl-4">
+                    <span class="text-xs font-medium text-slate-300 italic">Lovers know roles</span>
+                    <label class="switch"><input type="checkbox" id="toggle-lovers-reveal"><span class="slider"></span></label>
+                </div>
+            </div>
+
+            <div class="bg-slate-900 rounded-2xl shadow-xl border border-slate-800 p-5">
+                <div class="flex justify-between items-center mb-4 border-b border-slate-800 pb-2">
+                    <h2 class="text-lg font-bold text-slate-200">Role Counts</h2>
+                    <button onclick="toggleCustomModal(true)" class="text-xs font-bold bg-blue-900/30 text-blue-400 px-3 py-1 rounded-full hover:bg-blue-900/50">
+                        + Add Custom
+                    </button>
+                </div>
+                <div id="role-inputs" class="space-y-3 max-h-[40vh] overflow-y-auto pr-1"></div>
+                <button onclick="assignRoles()" class="w-full mt-6 bg-blue-600 text-white py-4 rounded-xl font-bold text-lg hover:bg-blue-700 transition-all shadow-lg active:scale-95">
+                    Start Assignment
+                </button>
+            </div>
+        </div>
+
+        <!-- Assignment Screen -->
+        <div id="assign-screen" class="hidden">
+            <div class="text-center mb-6">
+                <div class="inline-flex items-center gap-2 px-4 py-1.5 bg-slate-900 border border-slate-800 rounded-full text-sm font-bold shadow-sm">
+                    <span class="w-2 h-2 bg-green-500 rounded-full animate-pulse"></span>
+                    Player <span id="current-player-num">1</span> of <span id="total-players-num">0</span>
+                </div>
+            </div>
+            <div id="role-card" class="card-container w-full h-[520px] mb-8 cursor-pointer overflow-hidden rounded-3xl shadow-2xl border-4 border-slate-800" onclick="handleCardClick()">
+                <div id="card-front" class="w-full h-full bg-slate-900 text-white flex flex-col items-center justify-center p-8 text-center">
+                    <div class="text-8xl mb-6 opacity-10 font-black">?</div>
+                    <p class="text-2xl font-black uppercase tracking-widest mb-2">Tap to Reveal</p>
+                    <p class="text-slate-500 font-medium">Device held by: Player <span class="player-num-text">1</span></p>
+                </div>
+                <div id="card-back" class="hidden w-full h-full flex flex-col items-center justify-center p-8 text-center">
+                    <div id="lover-icon" class="hidden mb-4"><svg class="w-16 h-16 text-white animate-heartbeat" fill="currentColor" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg></div>
+                    <h2 id="role-name" class="text-5xl font-black mb-4 uppercase text-white">Role</h2>
+                    <div class="h-1 w-16 bg-white/30 mb-6 rounded-full"></div>
+                    <div id="role-desc" class="text-xl font-bold mb-6 text-white">Description</div>
+                    <div class="space-y-3 w-full">
+                        <div id="lover-info" class="hidden bg-white/20 p-4 rounded-2xl border border-white/10 w-full backdrop-blur-sm">
+                            <p id="lover-text" class="text-base font-black text-white"></p>
+                        </div>
+                        <div id="team-info" class="hidden bg-black/20 p-4 rounded-2xl border border-white/10 w-full">
+                            <p class="text-[10px] uppercase font-black opacity-70 mb-1 text-white">Fellow Team Members</p>
+                            <p id="teammate-list" class="text-lg font-black tracking-widest text-white"></p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <button id="next-btn" onclick="nextPlayer()" class="hidden w-full bg-white text-slate-950 py-4 rounded-xl font-black text-lg hover:bg-slate-200 shadow-xl">I'VE SEEN IT - NEXT</button>
+        </div>
+
+        <!-- Finish Screen -->
+        <div id="finish-screen" class="hidden space-y-4">
+            <div class="text-center bg-slate-900 p-8 rounded-3xl shadow-xl border border-slate-800">
+                <div class="w-16 h-16 bg-green-900/30 text-green-400 rounded-full flex items-center justify-center text-3xl mx-auto mb-4">✓</div>
+                <h2 class="text-2xl font-black text-white mb-2">All Assigned</h2>
+                <p class="text-slate-400 mb-6">Game ready. Use VETO to discuss and vote.</p>
+                <div class="grid gap-3">
+                    <button onclick="resetGame()" class="w-full bg-slate-800 text-white py-4 rounded-xl font-bold border border-slate-700 hover:bg-slate-700">Setup New Game</button>
+                    <button onclick="startVeto()" class="w-full bg-blue-600 text-white py-4 rounded-xl font-black text-lg shadow-lg shadow-blue-900/20 hover:bg-blue-500">Establish VETO (Meeting)</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- VETO Options Screen -->
+        <div id="veto-setup" class="hidden space-y-4">
+            <div class="bg-slate-900 p-6 rounded-3xl border border-slate-800 text-center">
+                <h2 class="text-xl font-black text-white mb-6 uppercase">VETO Duration</h2>
+                <div class="grid grid-cols-3 gap-3 mb-6">
+                    <button onclick="runTimer(60)" class="bg-slate-800 py-4 rounded-xl font-bold border border-slate-700 hover:border-blue-500">1 Min</button>
+                    <button onclick="runTimer(300)" class="bg-slate-800 py-4 rounded-xl font-bold border border-slate-700 hover:border-blue-500">5 Min</button>
+                    <button onclick="runTimer(600)" class="bg-slate-800 py-4 rounded-xl font-bold border border-slate-700 hover:border-blue-500">10 Min</button>
+                </div>
+                <button onclick="startVoting()" class="w-full py-3 text-blue-400 font-bold border border-blue-900/30 rounded-xl">Skip directly to Voting</button>
+            </div>
+        </div>
+
+        <!-- Timer Screen -->
+        <div id="timer-screen" class="hidden">
+            <div class="bg-slate-900 p-10 rounded-3xl border border-slate-800 text-center">
+                <p class="text-xs font-bold text-slate-500 uppercase tracking-widest mb-2">Meeting in Progress</p>
+                <div id="timer-display" class="text-7xl font-black text-white mb-8 tabular-nums">00:00</div>
+                <button onclick="startVoting()" class="w-full bg-white text-slate-900 py-4 rounded-xl font-black text-lg">Proceed to Voting</button>
+            </div>
+        </div>
+
+        <!-- Voting Screen -->
+        <div id="voting-screen" class="hidden">
+            <div class="text-center mb-4">
+                <div id="voting-pass-msg" class="bg-blue-900/30 text-blue-300 py-2 rounded-full text-sm font-bold border border-blue-800/30 mb-4 transition-all">
+                    Pass to Player <span id="voter-num">1</span>
+                </div>
+                <h2 id="voting-title" class="text-xl font-black text-white mb-2">WHO ARE YOU VOTING?</h2>
+            </div>
+            
+            <div id="vote-error" class="hidden bg-red-900/40 text-red-300 p-3 rounded-xl mb-4 text-xs font-bold border border-red-800/30 text-center uppercase tracking-widest shake">
+                You're not allowed to change vote!
+            </div>
+
+            <div id="revote-alert" class="hidden bg-amber-900/30 text-amber-300 p-3 rounded-xl mb-4 text-xs font-bold border border-amber-800/30 text-center uppercase tracking-tighter">
+                Re-voting Mode: Original votes locked.<br>Mayor/Judge can apply extra votes.
+            </div>
+
+            <div id="voting-options" class="grid grid-cols-2 gap-3">
+                <!-- Players + Skip button -->
+            </div>
+        </div>
+
+        <!-- Voting Completed Screen -->
+        <div id="voting-done" class="hidden">
+            <div class="bg-slate-900 p-10 rounded-3xl border border-slate-800 text-center">
+                <div class="text-5xl mb-4">🗳️</div>
+                <h2 class="text-2xl font-black text-white mb-2 uppercase">Voting Completed</h2>
+                <p class="text-slate-400 mb-8">All players have cast their votes.</p>
+                <button onclick="showResults()" class="w-full bg-blue-600 text-white py-4 rounded-xl font-black">Show Voting Results</button>
+            </div>
+        </div>
+
+        <!-- Results Screen -->
+        <div id="results-screen" class="hidden">
+            <div class="bg-slate-900 p-6 rounded-3xl border border-slate-800 shadow-2xl">
+                <h2 class="text-xl font-black text-white mb-4 uppercase text-center">Voting Results</h2>
+                <div id="results-list" class="space-y-2 mb-8">
+                    <!-- Ranked results -->
+                </div>
+                <div class="grid gap-3">
+                    <button onclick="showFinishedScreen()" class="w-full bg-slate-100 text-slate-900 py-4 rounded-xl font-black">Okay</button>
+                    <button onclick="showIndividual()" class="w-full border border-slate-700 text-slate-300 py-3 rounded-xl font-bold">Show Individual Votes</button>
+                    <button id="revote-btn" onclick="prepRevote()" class="w-full bg-indigo-900/30 border border-indigo-500/30 text-indigo-300 py-3 rounded-xl font-bold text-xs uppercase">Re-vote (Mayor/Judge Powers)</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Individual Votes Screen -->
+        <div id="individual-screen" class="hidden">
+            <div class="bg-slate-900 p-6 rounded-3xl border border-slate-800">
+                <h2 class="text-xl font-black text-white mb-4 text-center uppercase">Individual Details</h2>
+                <div id="individual-list" class="space-y-2 mb-6 max-h-[50vh] overflow-y-auto pr-2"></div>
+                <button onclick="showResults()" class="w-full bg-slate-800 text-white py-3 rounded-xl font-bold">Back to Results</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Power Modal (For Revote) -->
+    <div id="power-modal" class="hidden fixed inset-0 bg-black/90 backdrop-blur-xl z-[60] flex items-center justify-center p-4">
+        <div class="bg-slate-900 w-full max-w-sm rounded-3xl border border-blue-500/30 p-8 text-center">
+            <h3 id="power-user-title" class="text-2xl font-black text-white mb-2">MAYOR'S TURN</h3>
+            <p id="power-desc" class="text-slate-400 mb-8">You voted for <span id="prev-vote-text" class="text-white font-bold">Player X</span>. Use your extra vote(s) to influence the outcome?</p>
+            <div class="grid gap-3">
+                <button id="use-power-btn" class="w-full bg-blue-600 text-white py-4 rounded-xl font-black shadow-lg shadow-blue-900/40 uppercase">Use extra vote(s)</button>
+                <button id="skip-power-btn" class="w-full bg-slate-800 text-slate-400 py-3 rounded-xl font-bold uppercase">Don't Use extra vote(s)</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modals -->
+    <div id="custom-role-modal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4">
+        <div class="bg-slate-900 w-full max-w-sm rounded-2xl border border-slate-800 overflow-hidden">
+            <div class="p-6 border-b border-slate-800"><h3 class="text-xl font-black text-white">New Custom Role</h3></div>
+            <div class="p-6 space-y-4">
+                <input type="text" id="custom-name" placeholder="Role Name" class="w-full p-3 bg-slate-800 border border-slate-700 rounded-lg text-white font-bold">
+                <input type="text" id="custom-desc" placeholder="Description" class="w-full p-3 bg-slate-800 border border-slate-700 rounded-lg text-white">
+                <select id="custom-group" class="w-full p-3 bg-slate-800 border border-slate-700 rounded-lg text-white font-bold appearance-none">
+                    <option value="town">Town (Crew)</option>
+                    <option value="killer">Killer (Impostor)</option>
+                    <option value="neutral">Neutral</option>
+                </select>
+                <div class="flex gap-2 justify-center">
+                    <button onclick="setCustomColor('bg-killer', this)" class="color-opt w-10 h-10 rounded-full bg-killer border-4 border-transparent"></button>
+                    <button onclick="setCustomColor('bg-town-light', this)" class="color-opt w-10 h-10 rounded-full bg-town-light border-4 border-transparent"></button>
+                    <button onclick="setCustomColor('bg-town-dark', this)" class="color-opt w-10 h-10 rounded-full bg-town-dark border-4 border-transparent"></button>
+                    <button onclick="setCustomColor('bg-neutral', this)" class="color-opt w-10 h-10 rounded-full bg-neutral border-4 border-transparent"></button>
+                    <button onclick="setCustomColor('bg-thief', this)" class="color-opt w-10 h-10 rounded-full bg-thief border-4 border-transparent"></button>
+                </div>
+            </div>
+            <div class="p-4 bg-slate-800/50 flex gap-3">
+                <button onclick="toggleCustomModal(false)" class="flex-1 py-3 text-slate-400 font-bold">Cancel</button>
+                <button onclick="saveCustomRole()" class="flex-1 py-3 bg-blue-600 text-white font-bold rounded-lg">Add Role</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let ROLES = [
+            { id: 'killer', name: 'Killer', desc: 'Kill the crew', color: 'bg-killer', group: 'killer' },
+            { id: 'mayor', name: 'Mayor', desc: 'You get 1 extra vote (2 total)', color: 'bg-town-light', group: 'town', extra: 1 },
+            { id: 'detective', name: 'Detective', desc: 'Arrest the killers', color: 'bg-town-dark', group: 'town' },
+            { id: 'people', name: 'People', desc: 'Figure out the killers', color: 'bg-town-light', group: 'town' },
+            { id: 'jester', name: 'Jester', desc: 'Get voted or arrested', color: 'bg-neutral', group: 'neutral' },
+            { id: 'joker', name: 'Joker', desc: 'Get killed or arrested', color: 'bg-neutral', group: 'neutral' },
+            { id: 'thief', name: 'Thief', desc: 'Steal other powers', color: 'bg-thief', group: 'neutral' },
+            { id: 'police', name: 'Police', desc: 'Catch the thief', color: 'bg-town-dark', group: 'town' },
+            { id: 'judge', name: 'Judge', desc: 'Enforce meeting and 2 extra votes (3 total)', color: 'bg-town-dark', group: 'town', extra: 2 }
+        ];
+
+        let assignedList = [];
+        let currentIndex = 0;
+        let isRevealed = false;
+        let selectedCustomColor = 'bg-neutral';
+        let timerInterval;
+
+        let votes = []; // { voterId, target, weight }
+        let currentVoterIndex = 0;
+        let isRevoteMode = false;
+
+        function init() { renderRoleInputs(); }
+
+        function renderRoleInputs() {
+            const container = document.getElementById('role-inputs');
+            container.innerHTML = '';
+            ROLES.forEach(role => {
+                const div = document.createElement('div');
+                div.className = "flex items-center justify-between p-3 bg-slate-800/50 rounded-xl border border-slate-800";
+                div.innerHTML = `
+                    <div class="flex-1">
+                        <div class="flex items-center gap-2"><span class="w-2 h-2 rounded-full ${role.color}"></span><div class="font-black text-slate-200 text-sm uppercase">${role.name}</div></div>
+                        <div class="text-[10px] text-slate-500 font-medium uppercase mt-0.5">${role.desc}</div>
+                    </div>
+                    <div class="flex items-center gap-3 bg-slate-900 px-2 py-1 rounded-lg border border-slate-700">
+                        <button onclick="updateVal('${role.id}', -1)" class="w-6 h-6 font-bold text-slate-500 hover:text-white">-</button>
+                        <input type="number" id="input-${role.id}" value="0" min="0" class="w-8 text-center bg-transparent font-black text-sm text-white" readonly>
+                        <button onclick="updateVal('${role.id}', 1)" class="w-6 h-6 font-bold text-slate-500 hover:text-white">+</button>
+                    </div>
+                `;
+                container.appendChild(div);
+            });
+        }
+
+        function updateVal(id, delta) {
+            const input = document.getElementById(`input-${id}`);
+            input.value = Math.max(0, parseInt(input.value) + delta);
+        }
+
+        function toggleCustomModal(show) { document.getElementById('custom-role-modal').classList.toggle('hidden', !show); }
+        function setCustomColor(color, btn) {
+            selectedCustomColor = color;
+            document.querySelectorAll('.color-opt').forEach(b => b.classList.remove('border-white'));
+            btn.classList.add('border-white');
+        }
+
+        function saveCustomRole() {
+            const name = document.getElementById('custom-name').value.trim();
+            const desc = document.getElementById('custom-desc').value.trim();
+            const group = document.getElementById('custom-group').value;
+            if (!name || !desc) return;
+            ROLES.push({ id: 'custom-'+Date.now(), name, desc, color: selectedCustomColor, group });
+            renderRoleInputs();
+            toggleCustomModal(false);
+        }
+
+        function assignRoles() {
+            assignedList = [];
+            ROLES.forEach(role => {
+                const count = parseInt(document.getElementById(`input-${role.id}`).value);
+                for(let i=0; i<count; i++) assignedList.push({ ...role, isLover: false });
+            });
+            if (assignedList.length === 0) return;
+            for (let i = assignedList.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [assignedList[i], assignedList[j]] = [assignedList[j], assignedList[i]];
+            }
+            assignedList.forEach((p, idx) => p.playerId = idx + 1);
+
+            if (document.getElementById('toggle-lovers').checked && assignedList.length >= 2) {
+                const l1 = Math.floor(Math.random() * assignedList.length);
+                let l2 = Math.floor(Math.random() * assignedList.length);
+                while (l2 === l1) l2 = Math.floor(Math.random() * assignedList.length);
+                assignedList[l1].isLover = true; assignedList[l1].loverPartnerId = assignedList[l2].playerId; assignedList[l1].loverPartnerRole = assignedList[l2].name;
+                assignedList[l2].isLover = true; assignedList[l2].loverPartnerId = assignedList[l1].playerId; assignedList[l2].loverPartnerRole = assignedList[l1].name;
+            }
+            currentIndex = 0;
+            showAssignment();
+        }
+
+        function showAssignment() {
+            document.getElementById('setup-screen').classList.add('hidden');
+            document.getElementById('assign-screen').classList.remove('hidden');
+            resetCardUI();
+        }
+
+        function resetCardUI() {
+            const p = assignedList[currentIndex];
+            isRevealed = false;
+            document.getElementById('card-front').classList.remove('hidden');
+            document.getElementById('card-back').classList.add('hidden');
+            document.getElementById('next-btn').classList.add('hidden');
+            document.getElementById('total-players-num').innerText = assignedList.length;
+            document.getElementById('current-player-num').innerText = p.playerId;
+            document.querySelectorAll('.player-num-text').forEach(el => el.innerText = p.playerId);
+            document.getElementById('role-name').innerText = p.name;
+            document.getElementById('role-desc').innerText = p.desc;
+            document.getElementById('card-back').className = `w-full h-full flex flex-col items-center justify-center p-8 text-center ${p.color}`;
+            
+            const lIcon = document.getElementById('lover-icon');
+            const lInfo = document.getElementById('lover-info');
+            if (p.isLover) {
+                lIcon.classList.remove('hidden'); lInfo.classList.remove('hidden');
+                document.getElementById('lover-text').innerText = `Lovers with Player ${p.loverPartnerId}${document.getElementById('toggle-lovers-reveal').checked ? ' ('+p.loverPartnerRole+')' : ''}`;
+            } else {
+                lIcon.classList.add('hidden'); lInfo.classList.add('hidden');
+            }
+
+            const tInfo = document.getElementById('team-info');
+            const killersOn = document.getElementById('toggle-killers').checked;
+            const neutralsOn = document.getElementById('toggle-neutrals').checked;
+            if ((p.group === 'killer' && killersOn) || (p.group === 'neutral' && neutralsOn)) {
+                const teammates = assignedList.filter(o => o.group === p.group && o.playerId !== p.playerId).map(o => 'P'+o.playerId);
+                if (teammates.length) {
+                    tInfo.classList.remove('hidden');
+                    document.getElementById('teammate-list').innerText = teammates.join(', ');
+                } else tInfo.classList.add('hidden');
+            } else tInfo.classList.add('hidden');
+        }
+
+        function handleCardClick() {
+            if (isRevealed) return;
+            isRevealed = true;
+            document.getElementById('card-front').classList.add('hidden');
+            document.getElementById('card-back').classList.remove('hidden');
+            document.getElementById('next-btn').classList.remove('hidden');
+        }
+
+        function nextPlayer() {
+            currentIndex++;
+            if (currentIndex >= assignedList.length) {
+                document.getElementById('assign-screen').classList.add('hidden');
+                showFinishedScreen();
+            } else resetCardUI();
+        }
+
+        function showFinishedScreen() {
+            hideAll();
+            document.getElementById('finish-screen').classList.remove('hidden');
+            document.getElementById('main-header').classList.remove('hidden');
+        }
+
+        function startVeto() {
+            hideAll();
+            document.getElementById('veto-setup').classList.remove('hidden');
+        }
+
+        function runTimer(seconds) {
+            hideAll();
+            document.getElementById('timer-screen').classList.remove('hidden');
+            const display = document.getElementById('timer-display');
+            let remaining = seconds;
+            
+            const updateDisplay = () => {
+                const m = Math.floor(remaining / 60);
+                const s = remaining % 60;
+                display.innerText = `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+            };
+
+            updateDisplay();
+            clearInterval(timerInterval);
+            timerInterval = setInterval(() => {
+                remaining--;
+                if (remaining <= 0) {
+                    clearInterval(timerInterval);
+                    startVoting();
+                }
+                updateDisplay();
+            }, 1000);
+        }
+
+        function startVoting() {
+            clearInterval(timerInterval);
+            hideAll();
+            document.getElementById('voting-screen').classList.remove('hidden');
+            document.getElementById('main-header').classList.add('hidden');
+            document.getElementById('vote-error').classList.add('hidden');
+            
+            if (!isRevoteMode) {
+                votes = [];
+            }
+            currentVoterIndex = 0;
+            renderVoterScreen();
+        }
+
+        function renderVoterScreen() {
+            const p = assignedList[currentVoterIndex];
+            document.getElementById('voter-num').innerText = p.playerId;
+            const container = document.getElementById('voting-options');
+            container.innerHTML = '';
+
+            assignedList.forEach(other => {
+                const btn = document.createElement('button');
+                btn.className = "bg-slate-900 border border-slate-800 p-4 rounded-xl font-bold hover:border-blue-500 transition-all";
+                btn.innerText = `Player ${other.playerId}`;
+                btn.onclick = () => handleVote(`Player ${other.playerId}`);
+                container.appendChild(btn);
+            });
+
+            const skipBtn = document.createElement('button');
+            skipBtn.className = "col-span-2 bg-slate-800 border border-slate-700 p-4 rounded-xl font-bold uppercase tracking-widest text-slate-400";
+            skipBtn.innerText = "SKIP VOTE";
+            skipBtn.onclick = () => handleVote("Skip");
+            container.appendChild(skipBtn);
+        }
+
+        function handleVote(target) {
+            const voter = assignedList[currentVoterIndex];
+            const errorEl = document.getElementById('vote-error');
+
+            if (isRevoteMode) {
+                const prevVote = votes.find(v => v.voterId === voter.playerId);
+                if (prevVote.target !== target) {
+                    errorEl.classList.remove('hidden');
+                    return;
+                } else {
+                    errorEl.classList.add('hidden');
+                    // If it's a special role, trigger power modal after they "confirm" their same vote
+                    if (voter.extra) {
+                        showPowerModal(voter, prevVote);
+                        return; // Modal will call nextVoter()
+                    }
+                }
+            } else {
+                votes.push({ voterId: voter.playerId, target, weight: 1 });
+            }
+
+            nextVoter();
+        }
+
+        function nextVoter() {
+            currentVoterIndex++;
+            if (currentVoterIndex < assignedList.length) {
+                renderVoterScreen();
+            } else {
+                hideAll();
+                document.getElementById('voting-done').classList.remove('hidden');
+            }
+        }
+
+        function showPowerModal(p, voteObj) {
+            const modal = document.getElementById('power-modal');
+            modal.classList.remove('hidden');
+            document.getElementById('power-user-title').innerText = `${p.name.toUpperCase()}'S TURN`;
+            document.getElementById('prev-vote-text').innerText = voteObj.target;
+            
+            document.getElementById('use-power-btn').onclick = () => {
+                voteObj.weight = 1 + p.extra;
+                modal.classList.add('hidden');
+                nextVoter();
+            };
+            document.getElementById('skip-power-btn').onclick = () => {
+                voteObj.weight = 1;
+                modal.classList.add('hidden');
+                nextVoter();
+            };
+        }
+
+        function showResults() {
+            hideAll();
+            document.getElementById('results-screen').classList.remove('hidden');
+            
+            const tally = {};
+            votes.forEach(v => {
+                tally[v.target] = (tally[v.target] || 0) + v.weight;
+            });
+
+            const sorted = Object.entries(tally).sort((a, b) => b[1] - a[1]);
+            const list = document.getElementById('results-list');
+            list.innerHTML = '';
+            
+            sorted.forEach(([name, count]) => {
+                const div = document.createElement('div');
+                div.className = "flex justify-between items-center bg-slate-800/50 p-3 rounded-xl border border-slate-800";
+                div.innerHTML = `<span class="font-bold text-slate-300">${name}</span><span class="bg-blue-600 px-3 py-1 rounded-lg font-black text-white">${count} ${count === 1 ? 'vote' : 'votes'}</span>`;
+                list.appendChild(div);
+            });
+        }
+
+        function showIndividual() {
+            hideAll();
+            document.getElementById('individual-screen').classList.remove('hidden');
+            const list = document.getElementById('individual-list');
+            list.innerHTML = '';
+            votes.forEach(v => {
+                const div = document.createElement('div');
+                div.className = "p-3 bg-slate-800/30 rounded-xl border border-slate-800 text-sm";
+                div.innerHTML = `<span class="text-slate-500 font-bold">Player ${v.voterId}:</span> <span class="text-white font-black ml-2">${v.target}</span> ${v.weight > 1 ? `<span class="text-blue-400 text-[10px] ml-1 uppercase font-bold">[Used Power: ${v.weight} votes]</span>` : ''}`;
+                list.appendChild(div);
+            });
+        }
+
+        function prepRevote() {
+            isRevoteMode = true;
+            document.getElementById('revote-alert').classList.remove('hidden');
+            document.getElementById('revote-btn').classList.add('hidden');
+            startVoting();
+        }
+
+        function hideAll() {
+            const screens = ['setup-screen', 'assign-screen', 'finish-screen', 'veto-setup', 'timer-screen', 'voting-screen', 'voting-done', 'results-screen', 'individual-screen'];
+            screens.forEach(s => document.getElementById(s).classList.add('hidden'));
+        }
+
+        function resetGame() {
+            isRevoteMode = false;
+            document.getElementById('revote-alert').classList.add('hidden');
+            document.getElementById('revote-btn').classList.remove('hidden');
+            hideAll();
+            document.getElementById('setup-screen').classList.remove('hidden');
+            document.getElementById('main-header').classList.remove('hidden');
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>
